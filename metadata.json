@@ -1,0 +1,6 @@
+{
+  "name": "CharFrame",
+  "description": "Convert any video or webcam feed into real-time animated ASCII art and export it as WebM video, PNG, plain text, or a standalone HTML player.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
