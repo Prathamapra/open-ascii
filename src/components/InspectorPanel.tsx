@@ -1,17 +1,28 @@
 import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { AsciiSettings, CharsetKey, ColorMode, DitherMode } from '../types/ascii';
+import {
+  AsciiSettings,
+  CharsetKey,
+  ColorMode,
+  DitherMode,
+  ImageMotion,
+  SourceMode,
+} from '../types/ascii';
 import {
   ASCII_PRESETS,
   CHARSET_LABELS,
   DEFAULT_SETTINGS,
   MONO_SWATCHES,
 } from '../lib/asciiPresets';
+import { IMAGE_MOTION_OPTIONS } from '../lib/imageAnimator';
 import { ControlSlider } from './ControlSlider';
 
 interface InspectorPanelProps {
   settings: AsciiSettings;
   activePresetId: string | null;
+  sourceMode: SourceMode;
+  imageMotion: ImageMotion;
+  onChangeImageMotion: (motion: ImageMotion) => void;
   onChange: (patch: Partial<AsciiSettings>) => void;
   onApplyPreset: (presetId: string) => void;
   onReset: () => void;
@@ -40,6 +51,9 @@ const CHARSET_KEYS: CharsetKey[] = [
 export function InspectorPanel({
   settings,
   activePresetId,
+  sourceMode,
+  imageMotion,
+  onChangeImageMotion,
   onChange,
   onApplyPreset,
   onReset,
@@ -99,6 +113,35 @@ export function InspectorPanel({
       <div className="flex-1 overflow-y-auto px-4 py-5 space-y-6">
         {tab === 'style' && (
           <>
+            {sourceMode === 'image' && (
+              <>
+                <section className="space-y-3">
+                  <h3 className="text-xs font-semibold text-ink">Image Motion</h3>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {IMAGE_MOTION_OPTIONS.map((opt) => {
+                      const active = imageMotion === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChangeImageMotion(opt.id)}
+                          title={opt.description}
+                          className={`px-2.5 py-2 text-left text-xs font-medium rounded-md border transition-colors whitespace-nowrap truncate cursor-pointer ${
+                            active
+                              ? 'bg-accent text-[#0B0C0E] border-accent'
+                              : 'bg-canvas text-ink-muted border-line hover:text-ink hover:border-line-strong'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+                <div className="h-px bg-line" />
+              </>
+            )}
+
             <section className="space-y-3">
               <h3 className="text-xs font-semibold text-ink">Presets</h3>
               <div className="grid grid-cols-2 gap-2">

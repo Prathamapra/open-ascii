@@ -18,7 +18,9 @@ export type DitherMode = 'none' | 'bayer';
 
 export type DemoId = 'torus' | 'plasma' | 'eclipse' | 'terrain';
 
-export type SourceMode = 'demo' | 'upload' | 'webcam';
+export type SourceMode = 'demo' | 'upload' | 'image' | 'webcam';
+
+export type ImageMotion = 'ken-burns' | 'shimmer' | 'scanline' | 'pulse' | 'still';
 
 export interface AsciiSettings {
   columns: number;

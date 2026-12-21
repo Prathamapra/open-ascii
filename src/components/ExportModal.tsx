@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X, Download, Film, Image as ImageIcon, FileCode2, FileText } from 'lucide-react';
-import { ExportFormat, ExportProgress, SourceMode } from '../types/ascii';
+import { ExportFormat, ExportProgress, ImageMotion, SourceMode } from '../types/ascii';
+import { IMAGE_MOTION_OPTIONS } from '../lib/imageAnimator';
 
 interface ExportModalProps {
   open: boolean;
@@ -8,6 +9,8 @@ interface ExportModalProps {
   sourceName: string;
   sourceDuration: number;
   hasAudio: boolean;
+  imageMotion: ImageMotion;
+  onChangeImageMotion: (motion: ImageMotion) => void;
   progress: ExportProgress;
   error: string | null;
   onClose: () => void;
@@ -39,6 +42,8 @@ export function ExportModal({
   sourceName,
   sourceDuration,
   hasAudio,
+  imageMotion,
+  onChangeImageMotion,
   progress,
   error,
   onClose,
@@ -189,20 +194,45 @@ export function ExportModal({
               )}
 
               {showsDurationControl && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-ink-muted">Clip Length</span>
-                    <span className="font-mono tabular-nums text-ink">{durationSec}s</span>
+                <div className="space-y-4">
+                  {sourceMode === 'image' && (
+                    <div className="space-y-1.5">
+                      <span className="text-xs font-medium text-ink-muted block">
+                        Video Motion Effect
+                      </span>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {IMAGE_MOTION_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => onChangeImageMotion(opt.id)}
+                            className={`px-2 py-1.5 text-[11px] font-medium rounded-sm border transition-colors whitespace-nowrap truncate cursor-pointer ${
+                              imageMotion === opt.id
+                                ? 'bg-elevated border-accent text-ink'
+                                : 'bg-canvas border-line text-ink-muted hover:text-ink'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-ink-muted">Clip Length</span>
+                      <span className="font-mono tabular-nums text-ink">{durationSec}s</span>
+                    </div>
+                    <input
+                      type="range"
+                      className="studio-slider"
+                      min={2}
+                      max={12}
+                      step={1}
+                      value={durationSec}
+                      onChange={(e) => setDurationSec(Number(e.target.value))}
+                    />
                   </div>
-                  <input
-                    type="range"
-                    className="studio-slider"
-                    min={2}
-                    max={12}
-                    step={1}
-                    value={durationSec}
-                    onChange={(e) => setDurationSec(Number(e.target.value))}
-                  />
                 </div>
               )}
 

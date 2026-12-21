@@ -20,12 +20,14 @@ import {
   DemoId,
   ExportFormat,
   ExportProgress,
+  ImageMotion,
   SourceInfo,
   SourceMode,
 } from './types/ascii';
 import { ASCII_PRESETS, DEFAULT_SETTINGS, DEMO_CLIPS } from './lib/asciiPresets';
 import { AsciiRenderer } from './lib/asciiEngine';
 import { ProceduralDemoSource } from './lib/demoVideos';
+import { ImageMotionSource } from './lib/imageAnimator';
 import {
   exportAsciiHtmlPlayer,
   exportAsciiText,
@@ -53,6 +55,7 @@ export default function App() {
   const [activePresetId, setActivePresetId] = useState<string | null>('cinema-color');
   const [sourceMode, setSourceMode] = useState<SourceMode>('demo');
   const [demoId, setDemoId] = useState<DemoId>('torus');
+  const [imageMotion, setImageMotion] = useState<ImageMotion>('ken-burns');
   const [sourceInfo, setSourceInfo] = useState<SourceInfo>({
     name: 'Torus Loop',
     width: 640,
@@ -83,6 +86,7 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const imageRef = useRef<HTMLImageElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const webcamStreamRef = useRef<MediaStream | null>(null);
@@ -90,11 +94,13 @@ export default function App() {
 
   const rendererRef = useRef<AsciiRenderer | null>(null);
   const demoSourceRef = useRef<ProceduralDemoSource | null>(null);
+  const imageMotionSourceRef = useRef<ImageMotionSource | null>(null);
 
   // Latest state refs for smooth 60fps requestAnimationFrame loop without re-subscribing
   const settingsRef = useRef(settings);
   const sourceModeRef = useRef(sourceMode);
   const demoIdRef = useRef(demoId);
+  const imageMotionRef = useRef(imageMotion);
   const isPlayingRef = useRef(isPlaying);
   const compareEnabledRef = useRef(compareEnabled);
   const compareSplitRef = useRef(compareSplit);
@@ -105,6 +111,7 @@ export default function App() {
   settingsRef.current = settings;
   sourceModeRef.current = sourceMode;
   demoIdRef.current = demoId;
+  imageMotionRef.current = imageMotion;
   isPlayingRef.current = isPlaying;
   compareEnabledRef.current = compareEnabled;
   compareSplitRef.current = compareSplit;
@@ -123,6 +130,7 @@ export default function App() {
   useEffect(() => {
     rendererRef.current = new AsciiRenderer();
     demoSourceRef.current = new ProceduralDemoSource();
+    imageMotionSourceRef.current = new ImageMotionSource();
     return () => {
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
@@ -156,6 +164,15 @@ export default function App() {
 
     if (mode === 'demo') {
       src = demoSource.render(demoIdRef.current, demoTimeRef.current);
+    } else if (mode === 'image' && imageRef.current && imageMotionSourceRef.current) {
+      srcW = imageRef.current.naturalWidth || imageRef.current.width || 640;
+      srcH = imageRef.current.naturalHeight || imageRef.current.height || 360;
+      src = imageMotionSourceRef.current.render(
+        imageRef.current,
+        imageMotionRef.current,
+        demoTimeRef.current,
+        imageMotionSourceRef.current.duration
+      );
     } else if (videoRef.current && videoRef.current.readyState >= 2 && videoRef.current.videoWidth > 0) {
       src = videoRef.current;
       srcW = videoRef.current.videoWidth;
@@ -212,8 +229,14 @@ export default function App() {
       const dt = Math.min(0.08, (now - lastFrameRef.current) / 1000);
       lastFrameRef.current = now;
 
-      if (sourceModeRef.current === 'demo' && isPlayingRef.current) {
-        const dur = demoSourceRef.current?.duration ?? 8;
+      if (
+        (sourceModeRef.current === 'demo' || sourceModeRef.current === 'image') &&
+        isPlayingRef.current
+      ) {
+        const dur =
+          sourceModeRef.current === 'image'
+            ? imageMotionSourceRef.current?.duration ?? 6
+            : demoSourceRef.current?.duration ?? 8;
         demoTimeRef.current = (demoTimeRef.current + dt) % dur;
       }
 
@@ -225,7 +248,7 @@ export default function App() {
       // Sync timecode UI at ~15Hz
       if (now - lastUiSyncRef.current > 65) {
         lastUiSyncRef.current = now;
-        if (sourceModeRef.current === 'demo') {
+        if (sourceModeRef.current === 'demo' || sourceModeRef.current === 'image') {
           setCurrentTime(demoTimeRef.current);
         } else if (sourceModeRef.current === 'upload' && videoRef.current) {
           setCurrentTime(videoRef.current.currentTime || 0);
@@ -263,13 +286,16 @@ export default function App() {
     [stopWebcam]
   );
 
-  // Load an uploaded video file
-  const handleLoadVideoFile = useCallback(
+  // Load an uploaded video or image file
+  const handleLoadMediaFile = useCallback(
     (file: File) => {
-      if (!file.type.startsWith('video/')) {
-        showNotice('Please drop a valid video file (MP4, WebM, or MOV).');
+      const isImage = file.type.startsWith('image/');
+      const isVideo = file.type.startsWith('video/');
+      if (!isImage && !isVideo) {
+        showNotice('Please upload a valid video or image file (MP4, WebM, MOV, PNG, JPG, WebP).');
         return;
       }
+
       stopWebcam();
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
@@ -277,6 +303,33 @@ export default function App() {
       const url = URL.createObjectURL(file);
       objectUrlRef.current = url;
 
+      if (isImage) {
+        if (videoRef.current) videoRef.current.pause();
+        const img = new Image();
+        img.onload = () => {
+          imageRef.current = img;
+          const dur = imageMotionSourceRef.current?.duration ?? 6;
+          setSourceInfo({
+            name: file.name,
+            width: img.naturalWidth || 640,
+            height: img.naturalHeight || 360,
+            duration: dur,
+            hasAudio: false,
+          });
+          demoTimeRef.current = 0;
+          setCurrentTime(0);
+          setSourceMode('image');
+          setIsPlaying(true);
+          showNotice(`Loaded image ${file.name}`);
+        };
+        img.onerror = () => {
+          showNotice('Could not decode this image file.');
+        };
+        img.src = url;
+        return;
+      }
+
+      imageRef.current = null;
       const video = videoRef.current;
       if (!video) return;
 
@@ -363,7 +416,7 @@ export default function App() {
 
   const handleTogglePlay = useCallback(() => {
     if (sourceMode === 'webcam') return;
-    if (sourceMode === 'demo') {
+    if (sourceMode === 'demo' || sourceMode === 'image') {
       setIsPlaying((p) => !p);
       return;
     }
@@ -381,7 +434,7 @@ export default function App() {
     (timeSec: number) => {
       const clamped = Math.max(0, Math.min(sourceInfo.duration || 0, timeSec));
       setCurrentTime(clamped);
-      if (sourceMode === 'demo') {
+      if (sourceMode === 'demo' || sourceMode === 'image') {
         demoTimeRef.current = clamped;
       } else if (sourceMode === 'upload' && videoRef.current) {
         videoRef.current.currentTime = clamped;
@@ -441,6 +494,15 @@ export default function App() {
     let srcH = demoSource.height;
     if (sourceMode === 'demo') {
       src = demoSource.render(demoId, demoTimeRef.current);
+    } else if (sourceMode === 'image' && imageRef.current && imageMotionSourceRef.current) {
+      srcW = imageRef.current.naturalWidth || imageRef.current.width || 640;
+      srcH = imageRef.current.naturalHeight || imageRef.current.height || 360;
+      src = imageMotionSourceRef.current.render(
+        imageRef.current,
+        imageMotion,
+        demoTimeRef.current,
+        imageMotionSourceRef.current.duration
+      );
     } else if (videoRef.current && videoRef.current.readyState >= 2) {
       src = videoRef.current;
       srcW = videoRef.current.videoWidth || 640;
@@ -455,7 +517,7 @@ export default function App() {
       mirror: sourceMode === 'webcam',
     });
     return res?.text ?? '';
-  }, [demoId, settings, sourceMode]);
+  }, [demoId, imageMotion, settings, sourceMode]);
 
   const handleCopyText = useCallback(async () => {
     const text = captureCurrentText();
@@ -506,7 +568,8 @@ export default function App() {
       }
 
       const demoSource = demoSourceRef.current;
-      if (!demoSource) return;
+      const imageMotionSource = imageMotionSourceRef.current;
+      if (!demoSource || !imageMotionSource) return;
 
       const controller = new AbortController();
       exportAbortRef.current = controller;
@@ -527,6 +590,9 @@ export default function App() {
             sourceMode,
             demoId,
             demoSource,
+            imageEl: imageRef.current,
+            imageMotion,
+            imageMotionSource,
             videoEl: videoRef.current,
             sourceName: sourceInfo.name,
             fps: params.fps,
@@ -551,6 +617,9 @@ export default function App() {
             sourceMode,
             demoId,
             demoSource,
+            imageEl: imageRef.current,
+            imageMotion,
+            imageMotionSource,
             videoEl: videoRef.current,
             sourceName: sourceInfo.name,
             fps: params.fps,
@@ -580,7 +649,7 @@ export default function App() {
         setExportProgress(IDLE_EXPORT);
       }
     },
-    [captureCurrentText, demoId, settings, showNotice, sourceInfo.name, sourceMode]
+    [captureCurrentText, demoId, imageMotion, settings, showNotice, sourceInfo.name, sourceMode]
   );
 
   // Split compare pointer drag handlers
@@ -674,7 +743,7 @@ export default function App() {
     e.preventDefault();
     setIsDraggingFile(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) handleLoadVideoFile(file);
+    if (file) handleLoadMediaFile(file);
   };
 
   return (
@@ -691,11 +760,11 @@ export default function App() {
       <input
         ref={fileInputRef}
         type="file"
-        accept="video/*"
+        accept="video/*,image/*"
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) handleLoadVideoFile(file);
+          if (file) handleLoadMediaFile(file);
           e.target.value = '';
         }}
       />
@@ -762,8 +831,10 @@ export default function App() {
             {isDraggingFile && (
               <div className="absolute inset-4 z-30 flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-accent bg-canvas/90 backdrop-blur-xs pointer-events-none">
                 <Upload className="w-8 h-8 text-accent" aria-hidden="true" />
-                <p className="text-base font-semibold text-ink">Drop your video to convert</p>
-                <p className="text-xs text-ink-muted">MP4, WebM, MOV, or OGG</p>
+                <p className="text-base font-semibold text-ink">
+                  Drop a video or image to convert
+                </p>
+                <p className="text-xs text-ink-muted">MP4, WebM, MOV, PNG, JPG, or WebP</p>
               </div>
             )}
 
@@ -871,7 +942,7 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-ink bg-elevated hover:bg-line-strong border border-line-strong rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Upload Video</span>
+                  <span>Upload Media</span>
                 </button>
 
                 <button
@@ -961,6 +1032,9 @@ export default function App() {
         <InspectorPanel
           settings={settings}
           activePresetId={activePresetId}
+          sourceMode={sourceMode}
+          imageMotion={imageMotion}
+          onChangeImageMotion={setImageMotion}
           onChange={handleUpdateSettings}
           onApplyPreset={handleApplyPreset}
           onReset={handleResetSettings}
@@ -998,6 +1072,8 @@ export default function App() {
         sourceName={sourceInfo.name}
         sourceDuration={sourceInfo.duration}
         hasAudio={sourceInfo.hasAudio}
+        imageMotion={imageMotion}
+        onChangeImageMotion={setImageMotion}
         progress={exportProgress}
         error={exportError}
         onClose={() => setExportOpen(false)}

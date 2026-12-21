@@ -1,6 +1,7 @@
-import { AsciiSettings, DemoId, SourceMode } from '../types/ascii';
+import { AsciiSettings, DemoId, ImageMotion, SourceMode } from '../types/ascii';
 import { AsciiRenderer } from './asciiEngine';
 import { ProceduralDemoSource } from './demoVideos';
+import { ImageMotionSource } from './imageAnimator';
 import { sanitizeFileBase, triggerDownload } from './format';
 
 export interface VideoExportOptions {
@@ -8,12 +9,15 @@ export interface VideoExportOptions {
   sourceMode: SourceMode;
   demoId: DemoId;
   demoSource: ProceduralDemoSource;
+  imageEl: HTMLImageElement | null;
+  imageMotion: ImageMotion;
+  imageMotionSource: ImageMotionSource;
   videoEl: HTMLVideoElement | null;
   sourceName: string;
   fps: number;
   width: number;
   includeAudio: boolean;
-  durationSec: number; // for demo or webcam recording length
+  durationSec: number; // for demo, image, or webcam recording length
   signal: AbortSignal;
   onProgress: (info: { progress: number; currentFrame: number; totalFrames: number; label: string }) => void;
 }
@@ -84,6 +88,9 @@ export async function exportAsciiWebm(opts: VideoExportOptions): Promise<void> {
     sourceMode,
     demoId,
     demoSource,
+    imageEl,
+    imageMotion,
+    imageMotionSource,
     videoEl,
     sourceName,
     fps,
@@ -100,7 +107,10 @@ export async function exportAsciiWebm(opts: VideoExportOptions): Promise<void> {
 
   let srcW = demoSource.width;
   let srcH = demoSource.height;
-  if (sourceMode !== 'demo' && videoEl && videoEl.videoWidth > 0) {
+  if (sourceMode === 'image' && imageEl && imageEl.naturalWidth > 0) {
+    srcW = imageEl.naturalWidth;
+    srcH = imageEl.naturalHeight;
+  } else if ((sourceMode === 'upload' || sourceMode === 'webcam') && videoEl && videoEl.videoWidth > 0) {
     srcW = videoEl.videoWidth;
     srcH = videoEl.videoHeight;
   }
@@ -228,6 +238,24 @@ export async function exportAsciiWebm(opts: VideoExportOptions): Promise<void> {
         });
         await nextFrameDelay(frameDurationMs);
       }
+    } else if (sourceMode === 'image' && imageEl) {
+      // Uploaded static image animated over the requested duration
+      for (let f = 0; f < totalFrames; f++) {
+        if (signal.aborted) break;
+        const t = f / fps;
+        const imgCanvas = imageMotionSource.render(imageEl, imageMotion, t, totalDuration);
+        renderer.render(imgCanvas, srcW, srcH, exportCanvas, settings, {
+          targetWidth: outW,
+          targetHeight: outH,
+        });
+        onProgress({
+          progress: (f + 1) / totalFrames,
+          currentFrame: f + 1,
+          totalFrames,
+          label: 'Animating image into ASCII video',
+        });
+        await nextFrameDelay(frameDurationMs);
+      }
     } else {
       // Demo procedural video (exact deterministic frames)
       for (let f = 0; f < totalFrames; f++) {
@@ -277,6 +305,9 @@ export async function exportAsciiHtmlPlayer(opts: {
   sourceMode: SourceMode;
   demoId: DemoId;
   demoSource: ProceduralDemoSource;
+  imageEl: HTMLImageElement | null;
+  imageMotion: ImageMotion;
+  imageMotionSource: ImageMotionSource;
   videoEl: HTMLVideoElement | null;
   sourceName: string;
   fps: number;
@@ -284,7 +315,21 @@ export async function exportAsciiHtmlPlayer(opts: {
   signal: AbortSignal;
   onProgress: (info: { progress: number; currentFrame: number; totalFrames: number; label: string }) => void;
 }): Promise<void> {
-  const { settings, sourceMode, demoId, demoSource, videoEl, sourceName, fps, durationSec, signal, onProgress } = opts;
+  const {
+    settings,
+    sourceMode,
+    demoId,
+    demoSource,
+    imageEl,
+    imageMotion,
+    imageMotionSource,
+    videoEl,
+    sourceName,
+    fps,
+    durationSec,
+    signal,
+    onProgress,
+  } = opts;
   const renderer = new AsciiRenderer();
   const cappedDuration =
     sourceMode === 'upload' && videoEl && Number.isFinite(videoEl.duration)
@@ -298,8 +343,15 @@ export async function exportAsciiHtmlPlayer(opts: {
   scratch.height = 360;
 
   const frames: string[] = [];
-  const srcW = sourceMode !== 'demo' && videoEl && videoEl.videoWidth > 0 ? videoEl.videoWidth : demoSource.width;
-  const srcH = sourceMode !== 'demo' && videoEl && videoEl.videoHeight > 0 ? videoEl.videoHeight : demoSource.height;
+  let srcW = demoSource.width;
+  let srcH = demoSource.height;
+  if (sourceMode === 'image' && imageEl && imageEl.naturalWidth > 0) {
+    srcW = imageEl.naturalWidth;
+    srcH = imageEl.naturalHeight;
+  } else if ((sourceMode === 'upload' || sourceMode === 'webcam') && videoEl && videoEl.videoWidth > 0) {
+    srcW = videoEl.videoWidth;
+    srcH = videoEl.videoHeight;
+  }
 
   const prevPaused = videoEl ? videoEl.paused : true;
   const prevTime = videoEl ? videoEl.currentTime : 0;
@@ -320,6 +372,8 @@ export async function exportAsciiHtmlPlayer(opts: {
       } else if (sourceMode === 'webcam' && videoEl) {
         frameSource = videoEl;
         await nextFrameDelay(1000 / effectiveFps);
+      } else if (sourceMode === 'image' && imageEl) {
+        frameSource = imageMotionSource.render(imageEl, imageMotion, t, cappedDuration);
       } else {
         frameSource = demoSource.render(demoId, t);
       }
@@ -341,7 +395,7 @@ export async function exportAsciiHtmlPlayer(opts: {
         totalFrames,
         label: 'Capturing ASCII text frames',
       });
-      if (sourceMode === 'demo') {
+      if (sourceMode === 'demo' || sourceMode === 'image') {
         await new Promise((r) => requestAnimationFrame(() => r(null)));
       }
     }

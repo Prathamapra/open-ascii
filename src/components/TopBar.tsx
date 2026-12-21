@@ -79,7 +79,7 @@ export function TopBar({
           onClick={onOpenExport}
           className="px-4 py-2 text-xs font-semibold text-[#0B0C0E] bg-accent hover:bg-accent-hover rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-ink focus-visible:outline-offset-2"
         >
-          Export Video
+          Export
         </button>
       </div>
     </header>
